@@ -2,16 +2,16 @@ import React from "react";
 
 function LikesWidget({
   likes,
-  style = "small",
+  style = "medium",
 }: {
   likes: number;
-  style?: "small" | "large";
+  style?: "small" | "medium" | "large";
 }) {
   return (
     <div aria-hidden className="flex items-center gap-1.5">
       <svg
-        width={style === "small" ? "20" : "25"}
-        height={style === "small" ? "17" : "21"}
+        width={style === "small" ? "17" : style === "medium" ? "20" : "25"}
+        height={style === "small" ? "14" : style === "medium" ? "17" : "21"}
         viewBox="0 0 20 17"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
@@ -24,7 +24,9 @@ function LikesWidget({
           strokeLinejoin="round"
         />
       </svg>
-      <p className={`text-gray-600 ${style === "small" ? "" : "text-2xl"}`}>
+      <p
+        className={`text-gray-600 ${style === "small" ? "text-sm" : style === "medium" ? "" : "text-2xl"}`}
+      >
         {likes}
       </p>
     </div>

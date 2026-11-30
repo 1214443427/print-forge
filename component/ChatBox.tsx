@@ -12,6 +12,8 @@ import { readStream } from "@/lib/utils/utils";
 import ModelCard from "./ModelCard";
 import ChatBoxModelCard from "./ChatBoxModelCard";
 import Markdown from "react-markdown";
+import StreamedText from "./StreamedText";
+import { usePrefersReducedMotion } from "@/hook/usePrefersReducedMotion";
 
 const INITIAL_MESSAGES: ChatMessage[] = [
   {
@@ -58,6 +60,8 @@ function ChatBox({
   isOpen: boolean;
   setIsOpen: (state: boolean) => void;
 }) {
+  const reducedMotion = usePrefersReducedMotion();
+
   const [error, setError] = useState(false);
   const [showButton, setShowButton] = useState(false);
 
@@ -122,12 +126,12 @@ function ChatBox({
   const [optimisticMessages, setOptimisticMessages] =
     useOptimistic<ChatMessage[]>(messages);
 
-  function scrollToBottom() {
+  function scrollToBottom(behavior: "smooth" | "instant") {
     const container = scrollBoxRef.current;
     if (!container) return;
     container.scrollTo({
       top: container.scrollHeight,
-      behavior: "smooth",
+      behavior: behavior,
     });
   }
 
@@ -153,7 +157,7 @@ function ChatBox({
 
     const observer = new ResizeObserver(() => {
       if (isAtBottom.current) {
-        scrollToBottom();
+        scrollToBottom("instant");
       }
     });
 
@@ -161,7 +165,7 @@ function ChatBox({
     observer.observe(textContentBox);
 
     return () => {
-      container.removeEventListener("resize", onScroll);
+      container.removeEventListener("scroll", onScroll);
       observer.disconnect();
     };
   }, []);
@@ -202,13 +206,10 @@ function ChatBox({
                 {Object.hasOwn(message, "loading") && message.loading ? (
                   <Loading />
                 ) : (
-                  message.message.map((chunk, index) => {
-                    return chunk.type === "text" ? (
-                      <Markdown key={index}>{chunk.content}</Markdown>
-                    ) : (
-                      <ChatBoxModelCard id={chunk.id} key={index} />
-                    );
-                  })
+                  <StreamedText
+                    chunks={message.message}
+                    streamed={message.role === "assistant" && !reducedMotion}
+                  />
                 )}
               </div>
             ))}
@@ -216,7 +217,7 @@ function ChatBox({
           {showButton && (
             <div
               className="sticky flex border-2 border-gray-700 bg-amber-50 rounded-full aspect-square justify-center items-center w-8 bottom-2 left-1/2 -translate-x-1/2 cursor-pointer"
-              onClick={() => scrollToBottom()}
+              onClick={() => scrollToBottom("smooth")}
             >
               ↓
             </div>
