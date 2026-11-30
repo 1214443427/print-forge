@@ -59,6 +59,7 @@ function ChatBox({
   setIsOpen: (state: boolean) => void;
 }) {
   const [error, setError] = useState(false);
+  const [showButton, setShowButton] = useState(false);
 
   const [messages, sendMessage, isPending] = useActionState(
     async (prev: ChatMessage[], data: FormData) => {
@@ -113,23 +114,62 @@ function ChatBox({
   );
 
   const scrollBoxRef = useRef<HTMLDivElement>(null);
+  const textContentBoxRef = useRef<HTMLDivElement>(null);
+  const isAtBottom = useRef(true);
 
   const formRef = useRef<HTMLFormElement>(null);
 
   const [optimisticMessages, setOptimisticMessages] =
     useOptimistic<ChatMessage[]>(messages);
 
-  useEffect(() => {
+  function scrollToBottom() {
     const container = scrollBoxRef.current;
-    container?.scrollTo({
+    if (!container) return;
+    container.scrollTo({
       top: container.scrollHeight,
       behavior: "smooth",
     });
-  }, [
-    // messages,   // <= Not needed because optimisticMessages updates whenever messages updates.
-    optimisticMessages,
-    isOpen,
-  ]);
+  }
+
+  useEffect(() => {
+    const container = scrollBoxRef.current;
+    const textContentBox = textContentBoxRef.current;
+    if (!container || !textContentBox) return;
+
+    let lastTop = container.scrollTop;
+    const onScroll = () => {
+      const distance =
+        container.scrollHeight - container.clientHeight - container.scrollTop;
+      if (distance < 40) {
+        isAtBottom.current = true;
+        setShowButton(false);
+      }
+      if (container.scrollTop < lastTop) {
+        isAtBottom.current = false;
+        setShowButton(true);
+      }
+      lastTop = container.scrollTop;
+    };
+
+    const observer = new ResizeObserver(() => {
+      if (isAtBottom.current) {
+        scrollToBottom();
+      }
+    });
+
+    container.addEventListener("scroll", onScroll, { passive: true });
+    observer.observe(textContentBox);
+
+    return () => {
+      container.removeEventListener("resize", onScroll);
+      observer.disconnect();
+    };
+  }, []);
+
+  // Notes from previous useEffect that scrolls to bottom when messages changes.
+  // // messages,   // <= Not needed because optimisticMessages updates whenever messages updates.
+  // optimisticMessages,
+  // isOpen,
 
   return (
     <div
@@ -147,10 +187,13 @@ function ChatBox({
           </button>
         </div>
         <div
-          className="overflow-scroll flex grow flex-col mb-0.5 pl-2.5 pr-0.5"
+          className="overflow-scroll flex grow flex-col mb-0.5 pl-2.5 pr-0.5 relative"
           ref={scrollBoxRef}
         >
-          <div className="flex flex-col w-full h-full py-2 overflow-visible gap-2 pr-2">
+          <div
+            className="flex flex-col w-full h-min-full py-2 overflow-visible gap-2 pr-2"
+            ref={textContentBoxRef}
+          >
             {optimisticMessages.map((message, index) => (
               <div
                 className={`rounded-2xl border border-gray-600 py-1 px-2 w-fit max-w-5/6 ${message.role === "assistant" ? "bg-green-200" : "ml-auto bg-blue-200"}`}
@@ -170,6 +213,14 @@ function ChatBox({
               </div>
             ))}
           </div>
+          {showButton && (
+            <div
+              className="sticky flex border-2 border-gray-700 bg-amber-50 rounded-full aspect-square justify-center items-center w-8 bottom-2 left-1/2 -translate-x-1/2 cursor-pointer"
+              onClick={() => scrollToBottom()}
+            >
+              ↓
+            </div>
+          )}
         </div>
         <form
           action={sendMessage}

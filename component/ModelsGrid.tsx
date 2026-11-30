@@ -6,7 +6,7 @@ export function ModelsGrid({
   type,
 }: {
   models: Model[];
-  type: string;
+  type: "compact" | "normal";
 }) {
   if (models.length === 0) {
     return (

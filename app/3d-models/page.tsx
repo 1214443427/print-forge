@@ -50,7 +50,7 @@ async function page({
       currentPage={page}
       totalPageNumber={totalPageNumber}
     >
-      <ModelsGrid models={models} type={search ? "compact" : "full"} />
+      <ModelsGrid models={models} type={search ? "compact" : "normal"} />
     </ModelsBrowser>
   );
 }
