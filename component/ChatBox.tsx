@@ -14,6 +14,7 @@ import ChatBoxModelCard from "./ChatBoxModelCard";
 import Markdown from "react-markdown";
 import StreamedText from "./StreamedText";
 import { usePrefersReducedMotion } from "@/hook/usePrefersReducedMotion";
+import { fetchModel } from "@/lib/utils/fetchModelWithCache";
 
 const INITIAL_MESSAGES: ChatMessage[] = [
   {
@@ -102,16 +103,19 @@ function ChatBox({
       };
 
       for await (const event of textStream) {
-        console.log(
-          "Updating incoming message:",
-          incomingMessage.message,
-          event,
-        );
+        // console.log(
+        //   "Updating incoming message:",
+        //   incomingMessage.message,
+        //   event,
+        // );
+        if (event.type === "card") {
+          fetchModel(event.id); // Warm the cache. Do not await it.
+        }
         incomingMessage = addToMessage(incomingMessage, event);
         setOptimisticMessages([...next, incomingMessage]);
-        console.log("Updated incoming message:", incomingMessage.message);
+        // console.log("Updated incoming message:", incomingMessage.message);
       }
-      console.log("returning incoming message:", incomingMessage.message);
+      // console.log("returning incoming message:", incomingMessage.message);
       return [...next, incomingMessage];
     },
     INITIAL_MESSAGES,
@@ -147,8 +151,7 @@ function ChatBox({
       if (distance < 40) {
         isAtBottom.current = true;
         setShowButton(false);
-      }
-      if (container.scrollTop < lastTop) {
+      } else if (container.scrollTop < lastTop) {
         isAtBottom.current = false;
         setShowButton(true);
       }
@@ -190,33 +193,36 @@ function ChatBox({
             -
           </button>
         </div>
-        <div
-          className="overflow-scroll flex grow flex-col mb-0.5 pl-2.5 pr-0.5 relative"
-          ref={scrollBoxRef}
-        >
+        <div className="relative flex grow flex-col min-h-0 mb-0.5">
           <div
-            className="flex flex-col w-full h-min-full py-2 overflow-visible gap-2 pr-2"
-            ref={textContentBoxRef}
+            className="overflow-scroll flex grow flex-col pl-2.5 pr-0.5"
+            ref={scrollBoxRef}
           >
-            {optimisticMessages.map((message, index) => (
-              <div
-                className={`rounded-2xl border border-gray-600 py-1 px-2 w-fit max-w-5/6 ${message.role === "assistant" ? "bg-green-200" : "ml-auto bg-blue-200"}`}
-                key={index}
-              >
-                {Object.hasOwn(message, "loading") && message.loading ? (
-                  <Loading />
-                ) : (
-                  <StreamedText
-                    chunks={message.message}
-                    streamed={message.role === "assistant" && !reducedMotion}
-                  />
-                )}
-              </div>
-            ))}
+            <div
+              className="flex flex-col shrink-0 w-full min-h-full py-2 overflow-visible gap-2 pr-2"
+              ref={textContentBoxRef}
+            >
+              {optimisticMessages.map((message, index) => (
+                <div
+                  className={`rounded-2xl border border-gray-600 py-1 px-2 w-fit max-w-5/6 ${message.role === "assistant" ? "bg-green-200" : "ml-auto bg-blue-200"}`}
+                  key={index}
+                >
+                  {Object.hasOwn(message, "loading") && message.loading ? (
+                    <Loading />
+                  ) : (
+                    <StreamedText
+                      chunks={message.message}
+                      streamed={message.role === "assistant" && !reducedMotion}
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
+          {/* Positioned outside the scroll container so toggling it never changes scrollHeight. */}
           {showButton && (
             <div
-              className="sticky flex border-2 border-gray-700 bg-amber-50 rounded-full aspect-square justify-center items-center w-8 bottom-2 left-1/2 -translate-x-1/2 cursor-pointer"
+              className="absolute flex border-2 border-gray-700 bg-amber-50 rounded-full aspect-square justify-center items-center w-8 bottom-2 left-1/2 -translate-x-1/2 cursor-pointer"
               onClick={() => scrollToBottom("smooth")}
             >
               ↓

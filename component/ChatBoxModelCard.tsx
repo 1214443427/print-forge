@@ -4,24 +4,12 @@ import { Suspense, use } from "react";
 import Image from "next/image";
 import LikesWidget from "./LikesWidget";
 import Link from "next/link";
+import { fetchModel } from "@/lib/utils/fetchModelWithCache";
 
-const cache = new Map<number, Promise<Model | null>>();
-
-function fetchModel(id: number) {
-  let promise = cache.get(id);
-  if (!promise) {
-    promise = fetch(`/api/models/${id}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .catch(() => null);
-    cache.set(id, promise);
-  }
-
-  return promise;
-}
 function Card({ id }: { id: number }) {
   const data = use(fetchModel(id));
   return (
-    <div className="p-2 pr-3 flex w-3/4 border bg-white rounded-2xl my-1">
+    <div className="p-2 pr-3 flex w-58 border bg-white rounded-2xl my-1">
       {data ? (
         <Link
           href={`/3d-models/${id}`}
