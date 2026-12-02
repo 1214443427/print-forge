@@ -1,12 +1,15 @@
 import { agent } from "@/lib/agent";
-import { ChatMessage, StreamPayload } from "@/lib/types";
+import { MAX_HISTORY_FOR_MODEL } from "@/lib/config";
+import { ChatMessage, chatRequestSchema, StreamPayload } from "@/lib/types";
 import {
   AgentInputItem,
   assistant,
+  InputGuardrailTripwireTriggered,
   MCPServerStreamableHttp,
   run,
   user,
 } from "@openai/agents";
+import z from "zod";
 
 // // Kill switch: set to true to re-enable the chat assistant.
 // const CHAT_ENABLED = true;
@@ -51,7 +54,16 @@ export async function POST(req: Request) {
   //   );
   // }
 
-  const { messages }: { messages: ChatMessage[] } = await req.json();
+  const data = await req.json().catch(() => null);
+
+  const parseResult = z.safeParse(chatRequestSchema, data);
+  if (!parseResult.success) {
+    return Response.json(
+      { message: parseResult.error.issues[0]?.message ?? "Malformed request." },
+      { status: 400 },
+    );
+  }
+  const messages = parseResult.data.messages.slice(-MAX_HISTORY_FOR_MODEL); //Only process up to max history messages.
 
   const encoder = new TextEncoder();
 
@@ -131,7 +143,12 @@ export async function POST(req: Request) {
         await agentStream.completed;
         controller.close();
       } catch (error) {
-        if (!req.signal.aborted) {
+        if (error instanceof InputGuardrailTripwireTriggered) {
+          send(
+            "I can only help you find 3D-printable models on PrintForge. What are you looking to print?",
+          );
+          controller.close();
+        } else if (!req.signal.aborted) {
           console.error(error);
           controller.error(error); // Trigger an controller error to be caught down stream. Returning error here will not work since a stream already established a 200 connection.
         }

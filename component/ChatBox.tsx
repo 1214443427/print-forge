@@ -135,9 +135,10 @@ function ChatBox({
         });
 
         if (!response.ok || !response.body) {
+          const body = await response.json().catch(() => null);
           return [
             ...conversationHistory,
-            { ...newMessage, error: "Server error." },
+            { ...newMessage, error: body?.message ?? "Server error." },
           ];
         }
 

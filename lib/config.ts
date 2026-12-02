@@ -1,0 +1,3 @@
+export const MAX_USER_MESSAGE_CHARS = 1000;
+export const MAX_MESSAGES_IN_REQUEST = 60;
+export const MAX_HISTORY_FOR_MODEL = 12;
