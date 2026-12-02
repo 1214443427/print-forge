@@ -73,49 +73,52 @@ export async function* readStream(
   const reader = responseBody.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      buffer += value ? decoder.decode(value, { stream: true }) : "";
+      if (done) buffer += decoder.decode();
+      if (buffer.length > MAX_FRAME_CHAR_SIZE) {
+        throw new Error("Event stream frame exceeded maximum allowed size.");
+      }
 
-  while (true) {
-    const { done, value } = await reader.read();
-    buffer += value ? decoder.decode(value, { stream: true }) : "";
-    if (done) buffer += decoder.decode();
-    if (buffer.length > MAX_FRAME_CHAR_SIZE) {
-      throw new Error("Event stream frame exceeded maximum allowed size.");
+      while (buffer) {
+        const start = buffer.indexOf("<");
+
+        // No possible tag: everything is plain text.
+        if (start === -1) {
+          yield { type: "text", content: buffer };
+          buffer = "";
+          break;
+        }
+
+        // Flush the text before the possible tag.
+        if (start > 0) {
+          yield { type: "text", content: buffer.slice(0, start) };
+          buffer = buffer.slice(start);
+        }
+
+        // Complete tag: emit the card, then KEEP SCANNING the rest of the buffer
+        // (it may contain more tags, or the start of the next one).
+        const match = CARD_TAG.exec(buffer);
+        if (match) {
+          yield { type: "card", id: Number(match[1]) };
+          buffer = buffer.slice(match[0].length);
+          continue;
+        }
+
+        // Could still become a tag: wait for the next network chunk.
+        if (!done && PARTIAL_CARD_TAG.test(buffer)) break;
+
+        // Not a card tag: emit up to the next "<" as plain text and keep scanning.
+        const next = buffer.indexOf("<", 1);
+        const cut = next === -1 ? buffer.length : next;
+        yield { type: "text", content: buffer.slice(0, cut) };
+        buffer = buffer.slice(cut);
+      }
+      if (done) break;
     }
-
-    while (buffer) {
-      const start = buffer.indexOf("<");
-
-      // No possible tag: everything is plain text.
-      if (start === -1) {
-        yield { type: "text", content: buffer };
-        buffer = "";
-        break;
-      }
-
-      // Flush the text before the possible tag.
-      if (start > 0) {
-        yield { type: "text", content: buffer.slice(0, start) };
-        buffer = buffer.slice(start);
-      }
-
-      // Complete tag: emit the card, then KEEP SCANNING the rest of the buffer
-      // (it may contain more tags, or the start of the next one).
-      const match = CARD_TAG.exec(buffer);
-      if (match) {
-        yield { type: "card", id: Number(match[1]) };
-        buffer = buffer.slice(match[0].length);
-        continue;
-      }
-
-      // Could still become a tag: wait for the next network chunk.
-      if (!done && PARTIAL_CARD_TAG.test(buffer)) break;
-
-      // Not a card tag: emit up to the next "<" as plain text and keep scanning.
-      const next = buffer.indexOf("<", 1);
-      const cut = next === -1 ? buffer.length : next;
-      yield { type: "text", content: buffer.slice(0, cut) };
-      buffer = buffer.slice(cut);
-    }
-    if (done) break;
+  } finally {
+    reader.cancel().catch(() => {});
   }
 }

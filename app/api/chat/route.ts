@@ -8,7 +8,49 @@ import {
   user,
 } from "@openai/agents";
 
+// // Kill switch: set to true to re-enable the chat assistant.
+// const CHAT_ENABLED = true;
+
+// // Debug: set to true to stream a partial fake reply that fails mid-stream.
+// // Skips the agent and MCP server entirely. Keep false outside of testing.
+// const SIMULATE_INTERRUPTED_STREAM = true;
+
+// function simulatedInterruptedStream() {
+//   const encoder = new TextEncoder();
+//   const chunks = [
+//     "Sure! Here's a planter you might like: ",
+//     "<<Card: 2>>",
+//     "It prints without supports and fits most ",
+//   ];
+//   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+//   return new Response(
+//     new ReadableStream({
+//       async start(controller) {
+//         for (const chunk of chunks) {
+//           await wait(400);
+//           controller.enqueue(encoder.encode(chunk));
+//         }
+//         await wait(400);
+//         controller.error(new Error("Simulated mid-stream interruption."));
+//       },
+//     }),
+//     { headers: { "Content-Type": "text/plain; charset=utf-8" } },
+//   );
+// }
+
 export async function POST(req: Request) {
+  // if (SIMULATE_INTERRUPTED_STREAM) {
+  //   return simulatedInterruptedStream();
+  // }
+
+  // if (!CHAT_ENABLED || Math.random() > 0.5) {
+  //   return Response.json(
+  //     { message: "The assistant is temporarily unavailable." },
+  //     { status: 503 },
+  //   );
+  // }
+
   const { messages }: { messages: ChatMessage[] } = await req.json();
 
   const encoder = new TextEncoder();

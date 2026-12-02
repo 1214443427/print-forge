@@ -1,6 +1,7 @@
 "use client";
 import { ChatMessage, StreamPayload } from "@/lib/types";
-import React, {
+import {
+  startTransition,
   useActionState,
   useEffect,
   useOptimistic,
@@ -9,12 +10,10 @@ import React, {
 } from "react";
 import Loading from "./Loading";
 import { readStream } from "@/lib/utils/utils";
-import ModelCard from "./ModelCard";
-import ChatBoxModelCard from "./ChatBoxModelCard";
-import Markdown from "react-markdown";
 import StreamedText from "./StreamedText";
 import { usePrefersReducedMotion } from "@/hook/usePrefersReducedMotion";
 import { fetchModel } from "@/lib/utils/fetchModelWithCache";
+import ChatBoxErrorModal from "./ChatBoxErrorModal";
 
 const INITIAL_MESSAGES: ChatMessage[] = [
   {
@@ -63,22 +62,58 @@ function ChatBox({
 }) {
   const reducedMotion = usePrefersReducedMotion();
 
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<{
+    errorMessage: string;
+    prompt: string;
+    messageIndex: number;
+  }>();
   const [showButton, setShowButton] = useState(false);
 
   const [messages, sendMessage, isPending] = useActionState(
     async (prev: ChatMessage[], data: FormData) => {
-      const userMessage = {
-        role: "user" as const,
-        message: [
-          {
-            type: "text" as const,
-            content: (data.get("input") as string) || "",
-          },
-        ],
-      };
-      const next: ChatMessage[] = [...prev, userMessage];
-      formRef.current?.reset();
+      let next: ChatMessage[];
+      let conversationHistory: ChatMessage[];
+      let newMessage: ChatMessage;
+
+      if (data.get("intent") === "retry") {
+        const erroredMessageIndex = Number(data.get("index"));
+        if (
+          Number.isNaN(erroredMessageIndex) ||
+          !prev[erroredMessageIndex]?.error
+        ) {
+          return prev;
+        }
+        if (prev[erroredMessageIndex].role === "user") {
+          conversationHistory = [
+            ...prev.slice(0, erroredMessageIndex),
+            ...prev.slice(erroredMessageIndex + 1),
+          ];
+          newMessage = { ...prev[erroredMessageIndex] };
+          delete newMessage.error;
+        } else {
+          conversationHistory = [...prev.slice(0, erroredMessageIndex - 1)];
+          newMessage = { ...prev[erroredMessageIndex - 1] };
+        }
+        next = [...conversationHistory, newMessage];
+      } else {
+        newMessage = {
+          role: "user" as const,
+          message: [
+            {
+              type: "text" as const,
+              content: (data.get("input") as string) || "",
+            },
+          ],
+        };
+        conversationHistory = [...prev];
+        next = [...conversationHistory, newMessage];
+        formRef.current?.reset();
+      }
+
+      const payload = next.filter(
+        (message) => !Object.hasOwn(message, "error"),
+      );
+
       setOptimisticMessages([
         ...next,
         {
@@ -87,33 +122,52 @@ function ChatBox({
           loading: true,
         },
       ]);
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        body: JSON.stringify({ messages: next }),
-      });
 
-      if (!response.ok || !response.body) {
-        return [...prev, { ...userMessage, error: "Server error." }];
-      }
-
-      const textStream = readStream(response.body);
       let incomingMessage: ChatMessage = {
         role: "assistant",
         message: [],
       };
 
-      for await (const event of textStream) {
-        // console.log(
-        //   "Updating incoming message:",
-        //   incomingMessage.message,
-        //   event,
-        // );
-        if (event.type === "card") {
-          fetchModel(event.id); // Warm the cache. Do not await it.
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          body: JSON.stringify({ messages: payload }),
+        });
+
+        if (!response.ok || !response.body) {
+          return [
+            ...conversationHistory,
+            { ...newMessage, error: "Server error." },
+          ];
         }
-        incomingMessage = addToMessage(incomingMessage, event);
-        setOptimisticMessages([...next, incomingMessage]);
-        // console.log("Updated incoming message:", incomingMessage.message);
+
+        const textStream = readStream(response.body);
+
+        for await (const event of textStream) {
+          // console.log(
+          //   "Updating incoming message:",
+          //   incomingMessage.message,
+          //   event,
+          // );
+          if (event.type === "card") {
+            fetchModel(event.id); // Warm the cache. Do not await it.
+          }
+          incomingMessage = addToMessage(incomingMessage, event);
+          setOptimisticMessages([...next, incomingMessage]);
+          // console.log("Updated incoming message:", incomingMessage.message);
+        }
+      } catch (error) {
+        console.error("Error occurred while fetching chat response:", error);
+        if (incomingMessage.message.length === 0) {
+          return [
+            ...conversationHistory,
+            { ...newMessage, error: "Couldn't reach the assistant." },
+          ];
+        }
+        return [
+          ...next,
+          { ...incomingMessage, error: "The response was interrupted." },
+        ];
       }
       // console.log("returning incoming message:", incomingMessage.message);
       return [...next, incomingMessage];
@@ -173,6 +227,30 @@ function ChatBox({
     };
   }, []);
 
+  function errorButtonOnClick(
+    errorMessage: string,
+    prompt: string = "Would you like to retry?",
+    messageIndex: number,
+  ) {
+    setError({ errorMessage, prompt, messageIndex });
+  }
+
+  function errorModalOnClick() {
+    if (!error) return;
+
+    setError(undefined);
+    startTransition(() => {
+      const formData = new FormData();
+      formData.set("intent", "retry");
+      formData.set("index", String(error.messageIndex));
+      sendMessage(formData);
+    });
+  }
+
+  function errorModalOnCancel() {
+    setError(undefined);
+  }
+
   // Notes from previous useEffect that scrolls to bottom when messages changes.
   // // messages,   // <= Not needed because optimisticMessages updates whenever messages updates.
   // optimisticMessages,
@@ -180,7 +258,7 @@ function ChatBox({
 
   return (
     <div
-      className={`fixed flex bg-gray-50 border  border-gray-600 shadow-[0_3px_10px_rgb(0,0,0,0.2)] py-3  transition-normal duration-200 z-1 w-full h-full md:w-100 md:h-150 md:rounded-2xl md:bottom-5  ${isOpen ? "md:right-5" : "md:right-0 translate-x-full"}`}
+      className={`fixed flex bg-gray-50 border  border-gray-600 shadow-[0_3px_10px_rgb(0,0,0,0.2)] py-3  transition-normal duration-200 z-1 w-full h-full md:w-100 md:h-150 md:rounded-2xl md:bottom-5 overflow-hidden ${isOpen ? "md:right-5" : "md:right-0 translate-x-full"}`}
       inert={!isOpen}
     >
       <div className="flex flex-col w-full ">
@@ -202,21 +280,46 @@ function ChatBox({
               className="flex flex-col shrink-0 w-full min-h-full py-2 overflow-visible gap-2 pr-2"
               ref={textContentBoxRef}
             >
-              {optimisticMessages.map((message, index) => (
-                <div
-                  className={`rounded-2xl border border-gray-600 py-1 px-2 w-fit max-w-5/6 ${message.role === "assistant" ? "bg-green-200" : "ml-auto bg-blue-200"}`}
-                  key={index}
-                >
-                  {Object.hasOwn(message, "loading") && message.loading ? (
-                    <Loading />
-                  ) : (
-                    <StreamedText
-                      chunks={message.message}
-                      streamed={message.role === "assistant" && !reducedMotion}
-                    />
-                  )}
-                </div>
-              ))}
+              {optimisticMessages.map((message, index) => {
+                const isAssistant = message.role === "assistant";
+                const error = message.error;
+                return (
+                  <div
+                    className={`flex items-center gap-2 ${isAssistant ? "" : "flex-row-reverse ml-auto"}`}
+                    key={index}
+                  >
+                    <div
+                      className={`rounded-2xl border border-gray-600 py-1 px-2 w-fit max-w-5/6 ${isAssistant ? "bg-green-200" : " bg-blue-200"}`}
+                    >
+                      {Object.hasOwn(message, "loading") && message.loading ? (
+                        <Loading />
+                      ) : (
+                        <StreamedText
+                          chunks={message.message}
+                          streamed={isAssistant && !reducedMotion}
+                        />
+                      )}
+                    </div>
+                    {error && (
+                      <button
+                        className={`bg-red-500 font-bold text-white p-2 rounded-full w-5 h-5 flex justify-center items-center cursor-pointer select-none active:translate-y-0.5 ${isAssistant ? "" : "ml-auto"}`}
+                        title={error}
+                        onClick={() =>
+                          errorButtonOnClick(
+                            error,
+                            isAssistant
+                              ? "Retrying will remove all message(s) after this one. Continue?"
+                              : "Would you like to retry?",
+                            index,
+                          )
+                        }
+                      >
+                        !
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
           {/* Positioned outside the scroll container so toggling it never changes scrollHeight. */}
@@ -247,6 +350,14 @@ function ChatBox({
           </button>
         </form>
       </div>
+      {error && (
+        <ChatBoxErrorModal
+          error={error.errorMessage}
+          prompt={error.prompt}
+          onClick={errorModalOnClick}
+          onCancel={errorModalOnCancel}
+        />
+      )}
     </div>
   );
 }
