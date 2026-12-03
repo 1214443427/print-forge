@@ -1,6 +1,8 @@
 import { agent } from "@/lib/agent";
+import { checkRateLimit } from "@/lib/chatLimits";
 import { MAX_HISTORY_FOR_MODEL } from "@/lib/config";
 import { ChatMessage, chatRequestSchema, StreamPayload } from "@/lib/types";
+import { getClientIp } from "@/lib/utils/utils";
 import {
   AgentInputItem,
   assistant,
@@ -53,6 +55,20 @@ export async function POST(req: Request) {
   //     { status: 503 },
   //   );
   // }
+
+  const limit = await checkRateLimit(getClientIp(req));
+
+  if (!limit.ok) {
+    return Response.json(
+      { message: limit.message },
+      {
+        status: limit.status,
+        headers: limit.retryAfterSeconds
+          ? { "Retry-After": String(limit.retryAfterSeconds) }
+          : undefined,
+      },
+    );
+  }
 
   const data = await req.json().catch(() => null);
 

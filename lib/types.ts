@@ -55,3 +55,7 @@ export const chatRequestSchema = z.object({
       message: "The last message must be from the user.",
     }),
 });
+
+export type RateLimitResult =
+  | { ok: true }
+  | { ok: false; status: number; message: string; retryAfterSeconds?: number };

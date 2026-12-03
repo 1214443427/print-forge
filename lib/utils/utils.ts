@@ -122,3 +122,11 @@ export async function* readStream(
     reader.cancel().catch(() => {});
   }
 }
+
+export function getClientIp(req: Request): string {
+  return (
+    req.headers.get("x-nf-client-connection-ip") ??
+    req.headers.get("x-forward-for")?.split(",")[0]?.trim() ??
+    "unknown"
+  );
+}
